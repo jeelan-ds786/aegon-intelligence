@@ -6,11 +6,18 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Annotated, cast
 
-from aegon_common.models import ContractModel, ErrorCode
+from aegon_common.models import (
+    ChatRequest,
+    ChatResponse,
+    ContractModel,
+    DoneEvent,
+    ErrorCode,
+    ErrorEvent,
+)
 from fastapi import Cookie, Depends, FastAPI, Header, Request, Response, Security
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import APIKeyCookie, APIKeyHeader
 from psycopg import AsyncConnection
 from psycopg import Error as PsycopgError
@@ -18,6 +25,7 @@ from psycopg_pool import AsyncConnectionPool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from aegon_api.errors import ApiError, ErrorDetail, ErrorEnvelope
+from aegon_api.graph.state import ServerContext
 from aegon_api.middleware import OriginMiddleware, RequestIdMiddleware, RequestSizeLimitMiddleware
 from aegon_api.sessions import (
     DatabasePool,
@@ -27,6 +35,7 @@ from aegon_api.sessions import (
     SessionStore,
 )
 from aegon_api.settings import ApiSettings
+from aegon_api.streaming import ChatStreamService, GraphExecutor, StreamConfig
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +83,7 @@ def _error_response(
 def create_app(
     settings: ApiSettings | None = None,
     session_store: SessionStore | None = None,
+    graph_executor: GraphExecutor | None = None,
 ) -> FastAPI:
     """Create an API instance with explicit dependencies for tests and deployments."""
 
@@ -95,6 +105,18 @@ def create_app(
         session_store,
         resolved_settings.tenant_keys,
         resolved_settings.session_ttl_seconds,
+    )
+    chat_stream = (
+        ChatStreamService(
+            graph_executor,
+            StreamConfig(
+                queue_capacity=resolved_settings.stream_queue_capacity,
+                heartbeat_seconds=resolved_settings.stream_heartbeat_seconds,
+                turn_deadline_seconds=resolved_settings.stream_turn_deadline_seconds,
+            ),
+        )
+        if graph_executor is not None
+        else None
     )
     tenant_key_header = APIKeyHeader(
         name="Authorization",
@@ -200,6 +222,26 @@ def create_app(
             raise ApiError(403, ErrorCode.UNAUTHORIZED, "CSRF validation failed.")
         return session
 
+    def chat_context(request: Request, session: SessionRecord) -> ServerContext:
+        if "chat:read" not in session.scopes:
+            raise ApiError(403, ErrorCode.UNAUTHORIZED, "Chat scope is required.")
+        return ServerContext(
+            tenant_id=session.tenant_id,
+            scopes=session.scopes,
+            session_id=session.token_hash.hex(),
+            conversation_id=_request_id(request),
+        )
+
+    def require_chat_stream() -> ChatStreamService:
+        if chat_stream is None:
+            raise ApiError(
+                503,
+                ErrorCode.DEPENDENCY_UNAVAILABLE,
+                "Chat execution is not configured.",
+                retryable=True,
+            )
+        return chat_stream
+
     @app.get("/health", response_model=HealthResponse, tags=["operations"])
     async def health() -> HealthResponse:  # pyright: ignore[reportUnusedFunction]
         return HealthResponse(status="ok")
@@ -295,6 +337,50 @@ def create_app(
         )
         response.delete_cookie(
             resolved_settings.csrf_cookie_name, secure=True, httponly=False, samesite="strict"
+        )
+
+    @app.post(
+        "/api/chat",
+        response_model=ChatResponse,
+        responses={503: {"model": ErrorEnvelope}},
+        tags=["chat"],
+    )
+    async def chat(  # pyright: ignore[reportUnusedFunction]
+        request: Request,
+        chat_request: ChatRequest,
+        session: Annotated[SessionRecord, Depends(csrf_session)],
+    ) -> ChatResponse:
+        stream = require_chat_stream()
+        context = chat_context(request, session)
+        async for event in stream.events(chat_request, context, _request_id(request)):
+            if isinstance(event, DoneEvent):
+                return event.response
+            if isinstance(event, ErrorEvent):
+                status = 504 if event.code is ErrorCode.TIMEOUT else 500
+                raise ApiError(status, event.code, "Chat execution failed.")
+        raise ApiError(500, ErrorCode.INTERNAL_ERROR, "Chat execution did not complete.")
+
+    @app.post(
+        "/api/chat/stream",
+        response_class=StreamingResponse,
+        responses={503: {"model": ErrorEnvelope}},
+        tags=["chat"],
+    )
+    async def stream_chat(  # pyright: ignore[reportUnusedFunction]
+        request: Request,
+        chat_request: ChatRequest,
+        session: Annotated[SessionRecord, Depends(csrf_session)],
+    ) -> StreamingResponse:
+        stream = require_chat_stream()
+        context = chat_context(request, session)
+        return StreamingResponse(
+            stream.sse(chat_request, context, _request_id(request)),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache, no-transform",
+                "X-Accel-Buffering": "no",
+                "Connection": "keep-alive",
+            },
         )
 
     app.add_middleware(

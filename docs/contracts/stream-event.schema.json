@@ -134,21 +134,10 @@
     },
     "ErrorEvent": {
       "additionalProperties": false,
-      "description": "Carries a stable error code and safe public message.",
+      "description": "Carries only a stable error code.",
       "properties": {
         "code": {
           "$ref": "#/$defs/ErrorCode"
-        },
-        "message": {
-          "maxLength": 2000,
-          "minLength": 1,
-          "title": "Message",
-          "type": "string"
-        },
-        "retryable": {
-          "default": false,
-          "title": "Retryable",
-          "type": "boolean"
         },
         "type": {
           "const": "error",
@@ -158,8 +147,7 @@
         }
       },
       "required": [
-        "code",
-        "message"
+        "code"
       ],
       "title": "ErrorEvent",
       "type": "object"
@@ -275,6 +263,11 @@
           "default": "token",
           "title": "Type",
           "type": "string"
+        },
+        "unverified": {
+          "default": false,
+          "title": "Unverified",
+          "type": "boolean"
         }
       },
       "required": [

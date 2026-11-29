@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime, timedelta
@@ -477,5 +478,8 @@ def test_openapi_snapshot() -> None:
     assert schema["paths"]["/v1/sessions"]["post"]["security"] == [{"TenantKey": []}]
     assert schema["paths"]["/v1/sessions/current"]["get"]["security"] == [{"SessionCookie": []}]
     actual = json.dumps(schema, indent=2, sort_keys=True) + "\n"
+
+    if os.environ.get("UPDATE_OPENAPI_SNAPSHOT") == "1":
+        SNAPSHOT.write_text(actual, encoding="utf-8")
 
     assert actual == SNAPSHOT.read_text()

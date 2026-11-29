@@ -59,6 +59,9 @@ class ApiSettings(BaseSettings):
     demo_bearer_token: SecretStr | None = None
     session_ttl_seconds: int = Field(default=1_800, ge=60, le=86_400)
     max_request_bytes: int = Field(default=1_048_576, ge=1_024, le=10_485_760)
+    stream_queue_capacity: int = Field(default=16, ge=1, le=1_024)
+    stream_heartbeat_seconds: float = Field(default=15.0, gt=0, le=300)
+    stream_turn_deadline_seconds: float = Field(default=60.0, gt=0, le=600)
     session_cookie_name: str = Field(
         default="__Host-aegon_session", max_length=128, pattern=r"^[A-Za-z0-9_-]+$"
     )
