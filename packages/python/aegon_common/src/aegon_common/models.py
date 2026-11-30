@@ -149,6 +149,7 @@ class TokenEvent(ContractModel):
 
     type: Literal["token"] = "token"
     token: Annotated[str, Field(min_length=1, max_length=8_000)]
+    unverified: bool = False
 
 
 class CitationEvent(ContractModel):
@@ -166,12 +167,10 @@ class SuggestionEvent(ContractModel):
 
 
 class ErrorEvent(ContractModel):
-    """Carries a stable error code and safe public message."""
+    """Carries only a stable error code."""
 
     type: Literal["error"] = "error"
     code: ErrorCode
-    message: Annotated[str, Field(min_length=1, max_length=2_000)]
-    retryable: bool = False
 
 
 class DoneEvent(ContractModel):

@@ -110,10 +110,10 @@ def test_every_stream_event_round_trips_through_discriminator(event_index: int) 
     )
     events: tuple[StreamEvent, ...] = (
         StepEvent(step="retrieving"),
-        TokenEvent(token="Grounded"),
+        TokenEvent(token="Grounded", unverified=True),
         CitationEvent(citation=citation),
         SuggestionEvent(suggestion="Read the source"),
-        ErrorEvent(code=ErrorCode.TIMEOUT, message="The request timed out", retryable=True),
+        ErrorEvent(code=ErrorCode.TIMEOUT),
         DoneEvent(response=response),
     )
     event = events[event_index]

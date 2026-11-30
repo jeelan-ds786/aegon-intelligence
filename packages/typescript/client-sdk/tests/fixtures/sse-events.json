@@ -1,0 +1,54 @@
+[
+  {
+    "type": "step",
+    "step": "retrieving"
+  },
+  {
+    "type": "step",
+    "step": "verifying"
+  },
+  {
+    "type": "token",
+    "token": "The approved retention period is 30 days.",
+    "unverified": false
+  },
+  {
+    "type": "citation",
+    "citation": {
+      "chunk_id": "chunk-1",
+      "source_uri": "https://example.test/guide",
+      "locator": "section:1",
+      "quote_span": {
+        "start": 0,
+        "end": 41
+      }
+    }
+  },
+  {
+    "type": "done",
+    "response": {
+      "id": "response-1",
+      "answer": "The approved retention period is 30 days.",
+      "evidence": [
+        {
+          "citation": {
+            "chunk_id": "chunk-1",
+            "source_uri": "https://example.test/guide",
+            "locator": "section:1",
+            "quote_span": {
+              "start": 0,
+              "end": 41
+            }
+          },
+          "text": "The approved retention period is 30 days.",
+          "relevance_score": 0.9
+        }
+      ],
+      "suggestions": []
+    }
+  },
+  {
+    "type": "error",
+    "code": "timeout"
+  }
+]

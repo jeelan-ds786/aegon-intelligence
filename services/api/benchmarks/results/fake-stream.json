@@ -1,0 +1,18 @@
+{
+  "fake_ttft_gate_ms": 1500.0,
+  "model": "deterministic-fake",
+  "provider": "fake",
+  "python": "3.12.11",
+  "samples": 30,
+  "total_ms": {
+    "max": 13.23,
+    "p50": 4.845,
+    "p95": 12.231
+  },
+  "ttft_ms": {
+    "max": 13.049,
+    "p50": 4.709,
+    "p95": 12.043
+  },
+  "warmup": 5
+}
