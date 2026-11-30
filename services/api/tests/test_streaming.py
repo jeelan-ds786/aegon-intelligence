@@ -6,11 +6,12 @@ import json
 from collections.abc import AsyncIterator, Mapping, Sequence
 from pathlib import Path
 
+import pytest
 from aegon_api.app import create_app
 from aegon_api.graph.state import AgentState, ServerContext
 from aegon_api.sessions import InMemorySessionStore
 from aegon_api.settings import ApiSettings, Environment, TenantKeyGrant
-from aegon_api.streaming import ChatStreamService, GraphUpdate, StreamConfig
+from aegon_api.streaming import ChatStreamService, GraphUpdate, LangGraphExecutor, StreamConfig
 from aegon_common.models import (
     ChatRequest,
     Citation,
@@ -94,6 +95,24 @@ class _ScriptedExecutor:
             self.cancelled.set()
 
 
+class _CompiledGraph:
+    def __init__(self, updates: Sequence[GraphUpdate]) -> None:
+        self.updates = updates
+        self.stream_mode: str | None = None
+
+    async def astream(
+        self,
+        state: AgentState,
+        config: RunnableConfig,
+        *,
+        stream_mode: str,
+    ) -> AsyncIterator[object]:
+        del state, config
+        self.stream_mode = stream_mode
+        for update in self.updates:
+            yield update
+
+
 def _context() -> ServerContext:
     return ServerContext(
         tenant_id="tenant-a",
@@ -147,6 +166,31 @@ def test_disabled_verification_marks_tokens_unverified() -> None:
     assert token.unverified is True
 
 
+def test_langgraph_executor_requests_update_stream() -> None:
+    graph = _CompiledGraph(_updates())
+
+    events = asyncio.run(_collect(ChatStreamService(LangGraphExecutor(graph))))
+
+    assert graph.stream_mode == "updates"
+    assert isinstance(events[-1], DoneEvent)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"queue_capacity": 0}, "queue_capacity must be between 1 and 1024"),
+        ({"heartbeat_seconds": 0}, "heartbeat_seconds must be positive"),
+        ({"turn_deadline_seconds": 0}, "turn_deadline_seconds must be positive"),
+    ],
+)
+def test_stream_config_rejects_invalid_bounds(
+    overrides: dict[str, int],
+    message: str,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        StreamConfig(**overrides)  # pyright: ignore[reportArgumentType]
+
+
 def test_midstream_failure_emits_only_safe_error_code() -> None:
     executor = _ScriptedExecutor(
         ({"retrieve": {}},),
@@ -163,6 +207,18 @@ def test_midstream_failure_emits_only_safe_error_code() -> None:
         "type": "error",
         "code": ErrorCode.INTERNAL_ERROR,
     }
+
+
+def test_stream_without_completion_update_ends_cleanly() -> None:
+    events = asyncio.run(_collect(ChatStreamService(_ScriptedExecutor(({"retrieve": {}},)))))
+
+    assert events == [StepEvent(step="retrieving")]
+
+
+def test_completion_without_final_output_emits_internal_error() -> None:
+    events = asyncio.run(_collect(ChatStreamService(_ScriptedExecutor(({"output_guard": {}},)))))
+
+    assert events == [ErrorEvent(code=ErrorCode.INTERNAL_ERROR)]
 
 
 def test_heartbeat_is_emitted_while_graph_is_idle() -> None:
@@ -238,23 +294,33 @@ def test_python_stream_matches_typescript_sdk_fixtures() -> None:
     ]
 
 
-def _settings() -> ApiSettings:
-    return ApiSettings(
-        environment=Environment.TEST,
-        allowed_origins=(ORIGIN,),
-        tenant_keys=(
+def _settings(
+    *,
+    scopes: tuple[str, ...] = ("chat:read",),
+    **overrides: object,
+) -> ApiSettings:
+    values: dict[str, object] = {
+        "environment": Environment.TEST,
+        "allowed_origins": (ORIGIN,),
+        "tenant_keys": (
             TenantKeyGrant(
                 tenant_id="tenant-a",
                 key_sha256=hashlib.sha256(TENANT_KEY.encode()).hexdigest(),
-                scopes=("chat:read",),
+                scopes=scopes,
             ),
         ),
-    )
+    }
+    values.update(overrides)
+    return ApiSettings(**values)  # pyright: ignore[reportArgumentType]
 
 
-def _authenticated_client(executor: _ScriptedExecutor) -> tuple[TestClient, Mapping[str, str]]:
+def _authenticated_client(
+    executor: _ScriptedExecutor | None,
+    *,
+    settings: ApiSettings | None = None,
+) -> tuple[TestClient, Mapping[str, str]]:
     client = TestClient(
-        create_app(_settings(), InMemorySessionStore(), executor),
+        create_app(settings or _settings(), InMemorySessionStore(), executor),
         base_url="https://api.example",
     )
     exchange = client.post(
@@ -288,3 +354,67 @@ def test_chat_endpoints_return_final_response_and_proxy_safe_stream() -> None:
     assert streamed.headers["cache-control"] == "no-cache, no-transform"
     assert streamed.headers["x-accel-buffering"] == "no"
     assert "event: done" in streamed.text
+
+
+def test_chat_requires_execution_service_and_chat_scope() -> None:
+    unconfigured_client, unconfigured_headers = _authenticated_client(None)
+    forbidden_client, forbidden_headers = _authenticated_client(
+        _ScriptedExecutor(_updates()),
+        settings=_settings(scopes=("sessions:read",)),
+    )
+
+    unconfigured = unconfigured_client.post(
+        "/api/chat",
+        json={"question": "What is the retention period?"},
+        headers=unconfigured_headers,
+    )
+    forbidden = forbidden_client.post(
+        "/api/chat",
+        json={"question": "What is the retention period?"},
+        headers=forbidden_headers,
+    )
+
+    assert unconfigured.status_code == 503
+    assert unconfigured.json()["error"]["code"] == "dependency_unavailable"
+    assert forbidden.status_code == 403
+    assert forbidden.json()["error"]["message"] == "Chat scope is required."
+
+
+@pytest.mark.parametrize(
+    ("executor", "expected_status", "expected_code"),
+    [
+        (_ScriptedExecutor(failure=RuntimeError("provider failed")), 500, "internal_error"),
+        (_ScriptedExecutor(), 500, "internal_error"),
+    ],
+)
+def test_chat_maps_incomplete_execution_to_public_errors(
+    executor: _ScriptedExecutor,
+    expected_status: int,
+    expected_code: str,
+) -> None:
+    client, headers = _authenticated_client(executor)
+
+    response = client.post(
+        "/api/chat",
+        json={"question": "What is the retention period?"},
+        headers=headers,
+    )
+
+    assert response.status_code == expected_status
+    assert response.json()["error"]["code"] == expected_code
+
+
+def test_chat_maps_turn_deadline_to_gateway_timeout() -> None:
+    client, headers = _authenticated_client(
+        _ScriptedExecutor(wait_forever=True),
+        settings=_settings(stream_turn_deadline_seconds=0.01),
+    )
+
+    response = client.post(
+        "/api/chat",
+        json={"question": "What is the retention period?"},
+        headers=headers,
+    )
+
+    assert response.status_code == 504
+    assert response.json()["error"]["code"] == "timeout"
