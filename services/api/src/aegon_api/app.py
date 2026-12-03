@@ -24,6 +24,12 @@ from psycopg import Error as PsycopgError
 from psycopg_pool import AsyncConnectionPool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from aegon_api.capabilities import (
+    CapabilityContext,
+    CapabilityInvocationError,
+    CapabilityRegistry,
+    CapabilitySchema,
+)
 from aegon_api.errors import ApiError, ErrorDetail, ErrorEnvelope
 from aegon_api.graph.state import ServerContext
 from aegon_api.middleware import OriginMiddleware, RequestIdMiddleware, RequestSizeLimitMiddleware
@@ -84,6 +90,7 @@ def create_app(
     settings: ApiSettings | None = None,
     session_store: SessionStore | None = None,
     graph_executor: GraphExecutor | None = None,
+    capability_registry: CapabilityRegistry | None = None,
 ) -> FastAPI:
     """Create an API instance with explicit dependencies for tests and deployments."""
 
@@ -106,6 +113,8 @@ def create_app(
         resolved_settings.tenant_keys,
         resolved_settings.session_ttl_seconds,
     )
+    capabilities = capability_registry or CapabilityRegistry()
+    capabilities.freeze()
     chat_stream = (
         ChatStreamService(
             graph_executor,
@@ -149,10 +158,13 @@ def create_app(
             400: {"model": ErrorEnvelope},
             401: {"model": ErrorEnvelope},
             403: {"model": ErrorEnvelope},
+            404: {"model": ErrorEnvelope},
+            429: {"model": ErrorEnvelope},
             413: {"model": ErrorEnvelope},
             422: {"model": ErrorEnvelope},
             500: {"model": ErrorEnvelope},
             503: {"model": ErrorEnvelope},
+            504: {"model": ErrorEnvelope},
         },
     )
 
@@ -242,6 +254,32 @@ def create_app(
             )
         return chat_stream
 
+    def capability_context(request: Request, session: SessionRecord) -> CapabilityContext:
+        return CapabilityContext(
+            tenant_id=session.tenant_id,
+            scopes=frozenset(session.scopes),
+            session_id=session.token_hash.hex(),
+            request_id=_request_id(request),
+        )
+
+    def map_capability_error(exception: CapabilityInvocationError) -> ApiError:
+        status_codes = {
+            ErrorCode.INVALID_ARGUMENTS: 422,
+            ErrorCode.UNAUTHORIZED: 403,
+            ErrorCode.NOT_FOUND: 404,
+            ErrorCode.TIMEOUT: 504,
+            ErrorCode.DEPENDENCY_UNAVAILABLE: 503,
+            ErrorCode.RATE_LIMITED: 429,
+            ErrorCode.INTERNAL_ERROR: 500,
+            ErrorCode.REFUSED: 403,
+        }
+        return ApiError(
+            status_codes[exception.code],
+            exception.code,
+            exception.message,
+            retryable=exception.retryable,
+        )
+
     @app.get("/health", response_model=HealthResponse, tags=["operations"])
     async def health() -> HealthResponse:  # pyright: ignore[reportUnusedFunction]
         return HealthResponse(status="ok")
@@ -324,6 +362,41 @@ def create_app(
             expires_at=session.expires_at,
         )
 
+    @app.get(
+        "/api/capabilities",
+        response_model=tuple[CapabilitySchema, ...],
+        tags=["capabilities"],
+    )
+    async def list_capabilities(  # pyright: ignore[reportUnusedFunction]
+        _: Annotated[SessionRecord, Depends(current_session)],
+    ) -> tuple[CapabilitySchema, ...]:
+        return capabilities.schemas()
+
+    @app.post(
+        "/api/capabilities/{name}",
+        response_model=dict[str, object],
+        tags=["capabilities"],
+    )
+    async def invoke_capability(  # pyright: ignore[reportUnusedFunction]
+        name: str,
+        payload: dict[str, object],
+        request: Request,
+        session: Annotated[SessionRecord, Depends(csrf_session)],
+        idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+    ) -> dict[str, object]:
+        try:
+            return cast(
+                dict[str, object],
+                await capabilities.invoke(
+                    name,
+                    payload,
+                    capability_context(request, session),
+                    idempotency_key=idempotency_key,
+                ),
+            )
+        except CapabilityInvocationError as exception:
+            raise map_capability_error(exception) from exception
+
     @app.delete("/v1/sessions/current", status_code=204, tags=["sessions"])
     async def revoke_session(  # pyright: ignore[reportUnusedFunction]
         request: Request,
@@ -388,7 +461,13 @@ def create_app(
         allow_origins=list(resolved_settings.allowed_origins),
         allow_credentials=True,
         allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Request-ID"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "Idempotency-Key",
+            "X-CSRF-Token",
+            "X-Request-ID",
+        ],
     )
     app.add_middleware(RequestSizeLimitMiddleware, max_bytes=resolved_settings.max_request_bytes)
     app.add_middleware(OriginMiddleware, allowed_origins=resolved_settings.allowed_origins)
