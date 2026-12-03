@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0",
+  "git_sha": "099c3d73fe4371dcc4cd7e6dbfa755a1a4febbbd",
+  "dataset_hash": "bd26d8474ed81c8d56ff50a56bde2b89a1c3db530ca5b2c0f55cb89a17726855",
+  "profile": "ci",
+  "sample_count": 20,
+  "judge": {
+    "model": "fake-llm",
+    "model_version": "deterministic-v1",
+    "prompt_version": "verify-v1",
+    "prompt_sha256": "c7421d75599c1e29163f6b093c7729f6b4bd160a939ff964bf5fca47b12b7224",
+    "temperature": 0
+  },
+  "metrics": {
+    "faithfulness": 1.0,
+    "answer_relevance": 0.5108333333333333,
+    "context_precision": 0.65,
+    "context_recall": 1.0,
+    "citation_precision": 1.0,
+    "citation_recall": 1.0,
+    "answerability_accuracy": 1.0,
+    "false_refusal_rate": 0.0
+  },
+  "calibration": {
+    "accuracy": 1.0,
+    "cohens_kappa": 1.0
+  },
+  "cost": {
+    "input_tokens": 54,
+    "output_tokens": 54,
+    "cost_microusd": 0,
+    "monetary_cost_usd": 0.0,
+    "ollama_cost_note": null
+  },
+  "runtime": {
+    "hardware": {
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "machine": "arm64",
+      "processor": "arm"
+    },
+    "p50_latency_ms": 1.7092920024879277
+  }
+}

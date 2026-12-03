@@ -1,0 +1,63 @@
+name: Scheduled generation evaluation
+
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: generation-evaluation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gemini:
+    name: Gemini full dataset
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Authenticate to Google Cloud
+        id: google-auth
+        uses: google-github-actions/auth@ba79af03959ebeac9769e648f473a284504d9193 # v2.1.10
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_EVAL_SERVICE_ACCOUNT }}
+          token_format: access_token
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.8.22"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install Python dependencies
+        run: uv sync --frozen --all-packages --dev
+      - name: Evaluate Gemini generation
+        env:
+          GEMINI_ACCESS_TOKEN: ${{ steps.google-auth.outputs.access_token }}
+          GEMINI_INPUT_MICROUSD: ${{ vars.GEMINI_INPUT_MICROUSD }}
+          GEMINI_LOCATION: ${{ vars.GEMINI_LOCATION }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          GEMINI_MODEL_VERSION: ${{ vars.GEMINI_MODEL_VERSION }}
+          GEMINI_OUTPUT_MICROUSD: ${{ vars.GEMINI_OUTPUT_MICROUSD }}
+          GEMINI_PROJECT: ${{ vars.GEMINI_PROJECT }}
+        run: |
+          uv run python -m evaluations.generation.runner \
+            --dataset evaluations/generation/dataset \
+            --output-dir evaluations/results/scheduled/${{ github.sha }} \
+            --profile scheduled
+      - name: Upload immutable report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: generation-gemini-${{ github.sha }}
+          path: evaluations/results/scheduled/${{ github.sha }}/
+          if-no-files-found: error
+          retention-days: 90

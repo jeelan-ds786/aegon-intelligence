@@ -43,6 +43,7 @@ indent-style = "space"
 [tool.pytest.ini_options]
 addopts = "--import-mode=importlib --strict-config --strict-markers"
 testpaths = [
+    "evaluations/generation/tests",
     "infra/migrations/tests",
     "services/api/tests",
     "services/mcp/tests",

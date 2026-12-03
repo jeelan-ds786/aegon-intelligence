@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegon.example/schemas/generation-calibration-labels-v1.json",
+  "title": "Generation judge calibration labels",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "labeling_rule", "supported_ids"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "labeling_rule": {"type": "string", "minLength": 1},
+    "supported_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^q-[0-9]{3}$"}
+    }
+  }
+}

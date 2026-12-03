@@ -1,4 +1,4 @@
-.PHONY: bootstrap lint typecheck test evaluate-retrieval evaluate-safety check serve serve-web
+.PHONY: bootstrap lint typecheck test evaluate-generation evaluate-retrieval evaluate-safety check serve serve-web
 
 UV := $(shell python3 -c 'import site; print(site.USER_BASE + "/bin/uv")')
 
@@ -22,6 +22,14 @@ typecheck:
 test:
 	.venv/bin/pytest
 	pnpm test
+
+evaluate-generation:
+	.venv/bin/python -m evaluations.generation.runner \
+		--dataset evaluations/generation/dataset \
+		--output-dir evaluations/results \
+		--profile ci \
+		--limit 20 \
+		--baseline evaluations/results/generation-baseline.json
 
 evaluate-retrieval:
 	.venv/bin/python -m evaluations.retrieval.runner \

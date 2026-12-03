@@ -44,6 +44,7 @@ jobs:
       - name: Test with coverage
         run: |
           uv run --with pytest-cov==7.0.0 pytest \
+            --cov=evaluations/generation \
             --cov=infra.migrations.migrate \
             --cov=services/api/src \
             --cov=services/mcp/src \
@@ -57,6 +58,8 @@ jobs:
         run: uv run --with diff-cover==9.7.1 diff-cover coverage.xml --compare-branch="$DIFF_BASE" --fail-under=90
       - name: Evaluate retrieval regression
         run: make evaluate-retrieval
+      - name: Evaluate generation regression
+        run: make evaluate-generation
 
   web:
     name: Web
