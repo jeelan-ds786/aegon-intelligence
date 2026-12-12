@@ -1,0 +1,46 @@
+[
+  {
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "EchoInput",
+      "type": "object"
+    },
+    "name": "test.echo",
+    "output_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "echoed": {
+          "title": "Echoed",
+          "type": "string"
+        },
+        "tenant": {
+          "title": "Tenant",
+          "type": "string"
+        }
+      },
+      "required": [
+        "echoed",
+        "tenant"
+      ],
+      "title": "EchoOutput",
+      "type": "object"
+    },
+    "scopes": [
+      "tools:read"
+    ],
+    "side_effect": "read",
+    "timeout_s": 1.0,
+    "version": "1.0.0"
+  }
+]
