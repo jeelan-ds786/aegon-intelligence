@@ -29,6 +29,24 @@ type CapabilityHandler[InputT: BaseModel, OutputT: BaseModel] = Callable[
 ]
 
 
+def _reserved_input_fields(input_model: type[BaseModel]) -> frozenset[str]:
+    found: set[str] = set()
+
+    def visit(node: JsonValue) -> None:
+        if isinstance(node, dict):
+            properties = node.get("properties")
+            if isinstance(properties, dict):
+                found.update(_RESERVED_INPUT_FIELDS & properties.keys())
+            for value in node.values():
+                visit(value)
+        elif isinstance(node, list):
+            for value in node:
+                visit(value)
+
+    visit(cast(JsonValue, input_model.model_json_schema(by_alias=True)))
+    return frozenset(found)
+
+
 class SideEffect(StrEnum):
     """Declared effect category used to enforce invocation policy."""
 
@@ -98,7 +116,7 @@ class Capability(ABC):
             raise ValueError("capability scopes must be non-empty and bounded")
         if timeout_s <= 0 or timeout_s > 300:
             raise ValueError("capability timeout must be between 0 and 300 seconds")
-        reserved = _RESERVED_INPUT_FIELDS & set(input_model.model_fields)
+        reserved = _reserved_input_fields(input_model)
         if reserved:
             fields = ", ".join(sorted(reserved))
             raise ValueError(f"capability input cannot declare server-owned fields: {fields}")
