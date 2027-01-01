@@ -230,6 +230,47 @@ def test_server_owned_identity_fields_are_forbidden_in_input_contracts() -> None
             return EchoOutput(echoed="unsafe", tenant="tenant-a")
 
 
+def test_server_owned_identity_fields_are_forbidden_in_nested_input_contracts() -> None:
+    class NestedIdentity(ContractModel):
+        tenant_id: str
+
+    class UnsafeInput(ContractModel):
+        context: NestedIdentity
+
+    with pytest.raises(ValueError, match="tenant_id"):
+
+        @capability(
+            name="test.unsafe_nested",
+            version="1.0.0",
+            scopes=("tools:read",),
+            timeout_s=1,
+            side_effect=SideEffect.READ,
+            input=UnsafeInput,
+            output=EchoOutput,
+        )
+        async def unsafe(_: CapabilityContext, __: UnsafeInput) -> EchoOutput:
+            return EchoOutput(echoed="unsafe", tenant="tenant-a")
+
+
+def test_server_owned_identity_aliases_are_forbidden_in_input_contracts() -> None:
+    class UnsafeInput(ContractModel):
+        requested_tenant: str = Field(alias="tenant_id")
+
+    with pytest.raises(ValueError, match="tenant_id"):
+
+        @capability(
+            name="test.unsafe_alias",
+            version="1.0.0",
+            scopes=("tools:read",),
+            timeout_s=1,
+            side_effect=SideEffect.READ,
+            input=UnsafeInput,
+            output=EchoOutput,
+        )
+        async def unsafe(_: CapabilityContext, __: UnsafeInput) -> EchoOutput:
+            return EchoOutput(echoed="unsafe", tenant="tenant-a")
+
+
 def test_schema_snapshot() -> None:
     schemas = [schema.model_dump(mode="json") for schema in _registry(echo).schemas()]
     actual = json.dumps(schemas, indent=2, sort_keys=True) + "\n"
