@@ -11,6 +11,7 @@ from aegon_api.llm import FakeLlm, GeminiClient, OllamaClient
 
 from evaluations.generation.runner import (
     EvaluationRow,
+    aggregate_metrics,
     build_client,
     cohens_kappa,
     compare,
@@ -89,6 +90,17 @@ def test_limited_profile_is_stratified() -> None:
         (False, True),
         (False, False),
     ]
+
+
+def test_false_refusal_rate_uses_only_answerable_samples() -> None:
+    rows = [
+        EvaluationRow(str(index), "question", frozenset(), answerable, "claim", False)
+        for index, answerable in enumerate((True, True, False, False))
+    ]
+
+    metrics = aggregate_metrics({"faithfulness": 4.0, "false_refusal": 1.0}, rows)
+
+    assert metrics == {"faithfulness": 1.0, "false_refusal_rate": 0.5}
 
 
 def test_comparator_enforces_quality_gates() -> None:

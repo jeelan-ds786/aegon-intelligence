@@ -223,6 +223,18 @@ def select_rows(rows: Sequence[EvaluationRow], limit: int | None) -> list[Evalua
     return selected
 
 
+def aggregate_metrics(
+    totals: Mapping[str, float],
+    rows: Sequence[EvaluationRow],
+) -> dict[str, float]:
+    answerable_count = sum(row.answerable for row in rows)
+    if not rows or answerable_count == 0:
+        raise ValueError("generation metrics require at least one answerable sample")
+    metrics = {name: value / len(rows) for name, value in totals.items() if name != "false_refusal"}
+    metrics["false_refusal_rate"] = totals.get("false_refusal", 0.0) / answerable_count
+    return metrics
+
+
 async def _complete(client: LlmClient, request: LlmRequest) -> tuple[str, Usage]:
     response = await client.complete(request)
     return response.content, Usage(
@@ -314,8 +326,7 @@ async def evaluate(
         judge_labels.append(bool(calibration.claims and calibration.claims[0].supported))
         latencies.append((time.perf_counter() - started) * 1_000)
 
-    metrics = {name: value / len(rows) for name, value in totals.items()}
-    metrics["false_refusal_rate"] = metrics.pop("false_refusal")
+    metrics = aggregate_metrics(totals, rows)
     human = [row.human_supported for row in rows]
     agreement = sum(left == right for left, right in zip(human, judge_labels, strict=True)) / len(
         rows
