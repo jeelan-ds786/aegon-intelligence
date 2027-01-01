@@ -1,4 +1,4 @@
-.PHONY: bootstrap lint typecheck test evaluate-generation evaluate-retrieval evaluate-safety check serve serve-web
+.PHONY: bootstrap lint typecheck test evaluate-generation evaluate-retrieval evaluate-safety generate-tool-catalog check serve serve-web
 
 UV := $(shell python3 -c 'import site; print(site.USER_BASE + "/bin/uv")')
 
@@ -43,6 +43,9 @@ evaluate-safety:
 		--output evaluations/results/safety.json
 
 check: lint typecheck test
+
+generate-tool-catalog:
+	.venv/bin/python -m aegon_api.capabilities.catalog > docs/tools/catalog.md
 
 serve:
 	.venv/bin/aegon-api

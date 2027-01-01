@@ -30,6 +30,7 @@ from aegon_api.capabilities import (
     CapabilityRegistry,
     CapabilitySchema,
 )
+from aegon_api.capabilities.domain import build_domain_registry
 from aegon_api.errors import ApiError, ErrorDetail, ErrorEnvelope
 from aegon_api.graph.state import ServerContext
 from aegon_api.middleware import OriginMiddleware, RequestIdMiddleware, RequestSizeLimitMiddleware
@@ -113,7 +114,9 @@ def create_app(
         resolved_settings.tenant_keys,
         resolved_settings.session_ttl_seconds,
     )
-    capabilities = capability_registry or CapabilityRegistry()
+    capabilities = (
+        capability_registry if capability_registry is not None else build_domain_registry()
+    )
     capabilities.freeze()
     chat_stream = (
         ChatStreamService(

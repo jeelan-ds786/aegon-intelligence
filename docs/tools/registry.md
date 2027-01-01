@@ -61,3 +61,8 @@ the `Idempotency-Key` header.
 
 The discovery schema is suitable for generated clients and future MCP tool descriptions.
 Capability implementations remain transport-independent and must not import FastAPI or MCP.
+
+The default API factory loads the [built-in tool catalog](catalog.md). The capability metadata
+includes `parallel_safe`, defaulting to `false` unless the implementation explicitly opts in.
+The built-ins use a concurrent-read client and make no network calls with the default fixtures.
+Hosts can supply an explicit registry to replace the defaults.
