@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0",
+  "dataset": "python-docs-generation-calibration-v1",
+  "corpus_path": "../../retrieval/dataset/corpus.jsonl",
+  "questions_path": "../../retrieval/dataset/queries.jsonl",
+  "sample_count": 100,
+  "human_supported_count": 50,
+  "human_unsupported_count": 50,
+  "sha256": {
+    "corpus": "a3088fcf0b82884b904c44855d0175747e4fea5eccb89e8fcf4951979ef7f7a9",
+    "questions": "0dfabf2afd80b0e96fdc83e685a8813858f216ba42e1984deaa83aa2bb24dd5e",
+    "labels": "e599cabbde243a04b23196ab1f50ed4f8b8cae6061a168c2818d6a512dc6744c"
+  }
+}
