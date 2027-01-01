@@ -81,7 +81,7 @@ def _settings() -> ApiSettings:
     )
 
 
-def _client(registry: CapabilityRegistry) -> tuple[TestClient, str]:
+def _client(registry: CapabilityRegistry | None = None) -> tuple[TestClient, str]:
     client = TestClient(
         create_app(_settings(), InMemorySessionStore(), capability_registry=registry),
         base_url="https://api.example",
@@ -92,6 +92,21 @@ def _client(registry: CapabilityRegistry) -> tuple[TestClient, str]:
     )
     assert response.status_code == 201
     return client, cast(str, response.json()["csrf_token"])
+
+
+def test_default_registry_is_discoverable_and_invocable_via_rest() -> None:
+    client, csrf_token = _client()
+    listed = client.get("/api/capabilities")
+    assert listed.status_code == 200
+    docs_search = next(schema for schema in listed.json() if schema["name"] == "docs.search")
+    assert docs_search["parallel_safe"] is True
+    response = client.post(
+        "/api/capabilities/docs.search",
+        json={"query": "getting started"},
+        headers={"Origin": ORIGIN, "X-CSRF-Token": csrf_token},
+    )
+    assert response.status_code == 200
+    assert response.json()["results"][0]["id"] == "getting-started"
 
 
 def test_registry_validates_authorizes_and_invokes() -> None:

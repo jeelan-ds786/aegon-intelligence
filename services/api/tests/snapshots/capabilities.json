@@ -36,6 +36,7 @@
       "title": "EchoOutput",
       "type": "object"
     },
+    "parallel_safe": false,
     "scopes": [
       "tools:read"
     ],

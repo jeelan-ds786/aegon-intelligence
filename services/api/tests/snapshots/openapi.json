@@ -61,6 +61,11 @@
             "title": "Output Schema",
             "type": "object"
           },
+          "parallel_safe": {
+            "default": false,
+            "title": "Parallel Safe",
+            "type": "boolean"
+          },
           "scopes": {
             "items": {
               "maxLength": 128,

@@ -78,6 +78,7 @@ class CapabilitySchema(ContractModel):
     scopes: tuple[Annotated[str, Field(min_length=1, max_length=128)], ...]
     timeout_s: Annotated[float, Field(gt=0, le=300)]
     side_effect: SideEffect
+    parallel_safe: bool = False
     input_schema: dict[str, JsonValue]
     output_schema: dict[str, JsonValue]
 
@@ -105,6 +106,7 @@ class Capability(ABC):
         side_effect: SideEffect,
         input_model: type[BaseModel],
         output_model: type[BaseModel],
+        parallel_safe: bool = False,
     ) -> None:
         if not _NAME_PATTERN.fullmatch(name):
             raise ValueError("capability name must be a lowercase dotted identifier")
@@ -125,6 +127,7 @@ class Capability(ABC):
         self.scopes = scopes
         self.timeout_s = timeout_s
         self.side_effect = side_effect
+        self.parallel_safe = parallel_safe
         self.input_model = input_model
         self.output_model = output_model
 
@@ -137,6 +140,7 @@ class Capability(ABC):
             scopes=self.scopes,
             timeout_s=self.timeout_s,
             side_effect=self.side_effect,
+            parallel_safe=self.parallel_safe,
             input_schema=cast(dict[str, JsonValue], self.input_model.model_json_schema()),
             output_schema=cast(dict[str, JsonValue], self.output_model.model_json_schema()),
         )
@@ -168,6 +172,7 @@ class _TypedCapability[InputT: BaseModel, OutputT: BaseModel](Capability):
         side_effect: SideEffect,
         input_model: type[InputT],
         output_model: type[OutputT],
+        parallel_safe: bool,
     ) -> None:
         super().__init__(
             name=name,
@@ -177,6 +182,7 @@ class _TypedCapability[InputT: BaseModel, OutputT: BaseModel](Capability):
             side_effect=side_effect,
             input_model=input_model,
             output_model=output_model,
+            parallel_safe=parallel_safe,
         )
         self._handler = handler
         self._typed_input = input_model
@@ -194,6 +200,7 @@ def capability[InputT: BaseModel, OutputT: BaseModel](
     side_effect: SideEffect,
     input: type[InputT],
     output: type[OutputT],
+    parallel_safe: bool = False,
 ) -> Callable[[CapabilityHandler[InputT, OutputT]], Capability]:
     """Decorate an async implementation with its versioned public contract."""
 
@@ -209,6 +216,7 @@ def capability[InputT: BaseModel, OutputT: BaseModel](
             side_effect=side_effect,
             input_model=input,
             output_model=output,
+            parallel_safe=parallel_safe,
         )
 
     return decorate
